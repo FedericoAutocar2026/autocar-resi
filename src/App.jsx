@@ -5,7 +5,7 @@ import VistaOperatore from './VistaOperatore.jsx';
 import FoglioRMA from './FoglioRMA.jsx';
 
 const supabase = createClient(
-  'https://supabase.co',
+  'https://' + 'cpangkzkcomcmaihjgkq' + '.supabase.co',
   'sb_publishable_ZhTDaEcDKd3uEuU8vKL6Bw_BdXnkpU3'
 );
 
