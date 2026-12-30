@@ -28,7 +28,6 @@ export default function VistaOfficina({ supabase, officina, setOfficina, resi, o
   async function inviaReso(e) {
     e.preventDefault();
     setErrore('');
-
     if (!formReso.codice_articolo || !formReso.numero_ddt || !formReso.data_ddt || !formReso.note_giustificativo) {
       return setErrore('Compila tutti i campi obbligatori del ricambio e del DDT.');
     }
@@ -38,10 +37,8 @@ export default function VistaOfficina({ supabase, officina, setOfficina, resi, o
         return setErrore('Per i resi difettosi tutti i dati tecnici del veicolo e la diagnosi sono obbligatori.');
       }
     }
-
     setInvioInCorso(true);
     let fotoUrls = [];
-
     for (const file of files) {
       const nomeFile = `${Date.now()}-${file.name.replace(/[^a-zA-Z0-9.-]/g, '_')}`;
       const { data: uploadData } = await supabase.storage.from('foto-resi').upload(nomeFile, file);
@@ -50,7 +47,6 @@ export default function VistaOfficina({ supabase, officina, setOfficina, resi, o
         fotoUrls.push(pub.publicUrl);
       }
     }
-
     const codiceRma = `RMA-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`;
     const payload = {
       ...formReso,
@@ -61,11 +57,9 @@ export default function VistaOfficina({ supabase, officina, setOfficina, resi, o
       data_smontaggio: formReso.tipo_reso === 'DIFETTOSO' ? formReso.data_smontaggio : null,
       foto_urls: fotoUrls
     };
-
     const { error } = await supabase.from('resi').insert(payload);
     setInvioInCorso(false);
     if (error) return setErrore('Errore invio richiesta: ' + error.message);
-
     alert(`Richiesta ${codiceRma} inviata con successo!`);
     setFormReso({
       codice_articolo: '', numero_ddt: '', data_ddt: '', tipo_reso: 'ERRORE_ORDINE',
@@ -75,7 +69,6 @@ export default function VistaOfficina({ supabase, officina, setOfficina, resi, o
     setFiles([]);
     onNuovoReso();
   }
-
   if (!officina) {
     return (
       <form onSubmit={registraOfficina} className="bg-white p-6 rounded-xl shadow max-w-xl mx-auto space-y-4">
@@ -174,3 +167,41 @@ export default function VistaOfficina({ supabase, officina, setOfficina, resi, o
         )}
 
         <div>
+          <label className="block text-xs font-bold mb-1">Note / Giustificativo *</label>
+          <textarea required rows={2} placeholder="Spiega dettagliatamente il motivo del reso..." className="w-full border p-2 rounded"
+            value={formReso.note_giustificativo} onChange={(e) => setFormReso({ ...formReso, note_giustificativo: e.target.value })} />
+        </div>
+
+        <div>
+          <label className="block text-xs font-bold mb-1">Allega Foto (Facoltativo)</label>
+          <input type="file" multiple accept="image/*" onChange={(e) => setFiles(Array.from(e.target.files))} className="text-sm" />
+        </div>
+
+        <button disabled={invioInCorso} type="submit" className="w-full bg-red-600 hover:bg-red-700 text-white font-bold py-3 rounded-lg">
+          {invioInCorso ? 'Invio in corso...' : 'Invia Richiesta di Reso'}
+        </button>
+      </form>
+
+      <div className="bg-white p-5 rounded-xl shadow space-y-3">
+        <h3 className="font-bold text-indigo-950 border-b pb-2">Le tue richieste ({resi.length})</h3>
+        {resi.map((r) => (
+          <div key={r.id} className="border rounded-lg p-3 space-y-2">
+            <div className="flex justify-between items-center">
+              <span className="font-bold text-sm">{r.codice_rma}</span>
+              <span className={`text-xs font-bold px-2 py-0.5 rounded ${
+                r.stato === 'APPROVATO' ? 'bg-green-100 text-green-800' :
+                r.stato === 'RIFIUTATO' ? 'bg-red-100 text-red-800' : 'bg-amber-100 text-amber-800'
+              }`}>{r.stato}</span>
+            </div>
+            <p className="text-xs text-slate-600">Art: <b>{r.codice_articolo}</b> - DDT {r.numero_ddt} del {r.data_ddt}</p>
+            {r.stato === 'APPROVATO' && (
+              <button onClick={() => onApriRma(r)} className="w-full bg-indigo-900 text-white text-xs font-bold py-2 rounded">
+                Stampa Autorizzazione Corriere
+              </button>
+            )}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
