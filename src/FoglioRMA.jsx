@@ -2,48 +2,47 @@ import React from 'react';
 
 export default function FoglioRMA({ reso, onChiudi }) {
   return (
-    <div className="fixed inset-0 bg-black/60 flex items-center justify-center p-4 z-50 print:static print:bg-white print:p-0">
-      <div className="bg-white max-w-3xl w-full rounded-xl p-8 shadow-2xl space-y-6 print:shadow-none print:max-w-full">
-        <div className="flex justify-between items-start border-b-2 border-red-600 pb-4">
-          <img src="/logo.png.jpg" alt="Autocar Quattro Erre Group" className="h-16 w-auto object-contain" />
-          <div className="text-right">
-            <h2 className="text-xl font-black text-indigo-950">AUTORIZZAZIONE AL RIENTRO (RMA)</h2>
-            <p className="text-lg font-bold text-red-600">{reso.codice_rma}</p>
-            <p className="text-xs text-slate-500">Data emissione: {new Date().toLocaleDateString('it-IT')}</p>
+    <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.6)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '16px', zIndex: 50 }}>
+      <div className="card" style={{ maxWidth: '760px', width: '100%', maxHeight: '90vh', overflowY: 'auto' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', borderBottom: '3px solid #dc2626', paddingBottom: '14px', marginBottom: '16px' }}>
+          <img src="/logo.png.jpg" alt="Autocar Quattro Erre Group" style={{ height: '64px', width: 'auto' }} />
+          <div style={{ textAlign: 'right' }}>
+            <h2 style={{ margin: 0 }}>AUTORIZZAZIONE AL RIENTRO (RMA)</h2>
+            <div style={{ fontSize: '18px', fontWeight: 800, color: '#dc2626' }}>{reso.codice_rma}</div>
+            <small>Data emissione: {new Date().toLocaleDateString('it-IT')}</small>
           </div>
         </div>
 
-        <div className="grid grid-cols-2 gap-4 text-sm bg-slate-50 p-4 rounded-lg border">
+        <div className="grid-2" style={{ background: '#f8fafc', padding: '14px', borderRadius: '8px', border: '1px solid #e2e8f0', marginBottom: '16px' }}>
           <div>
-            <p className="text-xs font-bold text-slate-500 uppercase">Mittente / Punto di Ritiro</p>
-            <p className="font-bold">{reso.officine?.ragione_sociale}</p>
-            <p>P.IVA: {reso.officine?.partita_iva}</p>
-            <p>{reso.officine?.indirizzo_ritiro}</p>
-            <p>Tel: {reso.officine?.telefono}</p>
+            <small><b>MITTENTE / PUNTO DI RITIRO</b></small>
+            <div><b>{reso.officine?.ragione_sociale}</b></div>
+            <div>P.IVA: {reso.officine?.partita_iva}</div>
+            <div>{reso.officine?.indirizzo_ritiro}</div>
+            <div>Tel: {reso.officine?.telefono}</div>
           </div>
           <div>
-            <p className="text-xs font-bold text-slate-500 uppercase">Modalita di Trasporto</p>
-            <p className="font-bold text-indigo-900">RITIRO A CURA DEL CORRIERE AUTOCAR</p>
-            <p className="text-xs mt-1">Applicare questo foglio all esterno del collo prima dell arrivo del vettore.</p>
+            <small><b>MODALITA DI TRASPORTO</b></small>
+            <div style={{ color: '#1e1b4b', fontWeight: 800 }}>RITIRO A CURA DEL CORRIERE AUTOCAR</div>
+            <p style={{ fontSize: '12px' }}>Applicare questo documento ben visibile all'esterno del collo prima dell'arrivo del vettore.</p>
           </div>
         </div>
 
-        <div className="border rounded-lg p-4 space-y-2 text-sm">
-          <h3 className="font-bold border-b pb-1">Dettaglio Ricambio Autorizzato</h3>
-          <p><b>Codice Articolo:</b> {reso.codice_articolo}</p>
-          <p><b>Riferimento DDT Acquisto:</b> N. {reso.numero_ddt} del {reso.data_ddt}</p>
+        <div style={{ border: '1px solid #cbd5e1', borderRadius: '8px', padding: '14px', marginBottom: '16px' }}>
+          <h3>Dettaglio Ricambio Autorizzato</h3>
+          <p><b>Codice Articolo:</b> {reso.codice_articolo} — <b>Valore Riga:</b> € {Number(reso.valore_riga || 0).toFixed(2)}</p>
+          <p><b>Riferimento DDT Acquisto:</b> N° {reso.numero_ddt} del {reso.data_ddt}</p>
           <p><b>Causale Reso:</b> {reso.tipo_reso === 'DIFETTOSO' ? 'Prodotto Difettoso / Garanzia' : 'Errore Ordine'}</p>
-          <p><b>Note / Giustificativo:</b> {reso.note_giustificativo}</p>
+          <p><b>Note Officina:</b> {reso.note_giustificativo}</p>
+          {reso.risposta_operatore && <p><b>Note Autorizzazione Autocar:</b> {reso.risposta_operatore}</p>}
           {Number(reso.penale_importo) > 0 && (
-            <p className="text-red-600 font-bold">Penale applicata: Euro {Number(reso.penale_importo).toFixed(2)}</p>
+            <p style={{ color: '#dc2626', fontWeight: 800 }}>Penale di gestione / ripristino applicata: € {Number(reso.penale_importo).toFixed(2)}</p>
           )}
         </div>
 
-        <div className="flex justify-end gap-3 print:hidden">
-          <button onClick={onChiudi} className="px-4 py-2 bg-slate-200 rounded-lg font-bold text-sm">Chiudi</button>
-          <button onClick={() => window.print()} className="px-6 py-2 bg-red-600 text-white rounded-lg font-bold text-sm">
-            Stampa Modulo per Corriere
-          </button>
+        <div className="no-print" style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px' }}>
+          <button type="button" onClick={onChiudi} className="btn btn-gray">Chiudi</button>
+          <button type="button" onClick={() => window.print()} className="btn">Stampa Modulo per Corriere</button>
         </div>
       </div>
     </div>
