@@ -1,12 +1,13 @@
 import React, { useState, useEffect } from 'react';
 
 export default function VistaOfficina({ supabase, officina, setOfficina, resi, onNuovoReso, onApriRma }) {
+  const [tab, setTab] = useState('NUOVO');
   const [pivaLogin, setPivaLogin] = useState('');
   const [formReg, setFormReg] = useState({
     ragione_sociale: '', partita_iva: '', email: '', telefono: '', indirizzo_ritiro: '', referente: ''
   });
   const [formReso, setFormReso] = useState({
-    codice_articolo: '', numero_ddt: '', data_ddt: '', tipo_reso: 'ERRORE_ORDINE',
+    codice_articolo: '', valore_riga: '', numero_ddt: '', data_ddt: '', tipo_reso: 'ERRORE_ORDINE',
     note_giustificativo: '', targa: '', modello_veicolo: '', km_veicolo: '',
     data_montaggio: '', data_smontaggio: '', difetto_riscontrato: '', diagnosi: ''
   });
@@ -14,38 +15,33 @@ export default function VistaOfficina({ supabase, officina, setOfficina, resi, o
   const [errore, setErrore] = useState('');
   const [invioInCorso, setInvioInCorso] = useState(false);
 
-  // Rientro automatico se l'officina aveva già effettuato l'accesso su questo dispositivo
   useEffect(() => {
     const salvata = localStorage.getItem('autocar_officina');
     if (salvata && !officina) {
-      try {
-        setOfficina(JSON.parse(salvata));
-      } catch (e) {}
+      try { setOfficina(JSON.parse(salvata)); } catch (e) {}
     }
   }, []);
+
+  const aggiornamentiNonLetti = resi.filter((r) => !r.letto_da_cliente && r.stato !== 'IN_ATTESA');
+
+  async function segnaLettiCliente() {
+    if (!officina) return;
+    await supabase.from('resi').update({ letto_da_cliente: true }).eq('officina_id', officina.id);
+    onNuovoReso();
+  }
 
   async function accediConPiva(e) {
     e.preventDefault();
     setErrore('');
-    const { data, error } = await supabase
-      .from('officine')
-      .select('*')
-      .eq('partita_iva', pivaLogin.trim())
-      .single();
-    if (error || !data) {
-      return setErrore('Partita IVA non trovata. Compila il modulo qui sotto per registrarti.');
-    }
+    const { data, error } = await supabase.from('officine').select('*').eq('partita_iva', pivaLogin.trim()).single();
+    if (error || !data) return setErrore('Partita IVA non trovata. Compila il modulo sotto per registrarti.');
     localStorage.setItem('autocar_officina', JSON.stringify(data));
     setOfficina(data);
   }
 
   async function registraOfficina(e) {
     e.preventDefault();
-    const { data, error } = await supabase
-      .from('officine')
-      .upsert(formReg, { onConflict: 'partita_iva' })
-      .select()
-      .single();
+    const { data, error } = await supabase.from('officine').upsert(formReg, { onConflict: 'partita_iva' }).select().single();
     if (error) return setErrore('Errore registrazione: ' + error.message);
     localStorage.setItem('autocar_officina', JSON.stringify(data));
     setOfficina(data);
@@ -60,8 +56,8 @@ export default function VistaOfficina({ supabase, officina, setOfficina, resi, o
   async function inviaReso(e) {
     e.preventDefault();
     setErrore('');
-    if (!formReso.codice_articolo || !formReso.numero_ddt || !formReso.data_ddt || !formReso.note_giustificativo) {
-      return setErrore('Compila tutti i campi obbligatori del ricambio e del DDT.');
+    if (!formReso.codice_articolo || !formReso.valore_riga || !formReso.numero_ddt || !formReso.data_ddt || !formReso.note_giustificativo) {
+      return setErrore('Compila tutti i campi obbligatori inclusi Valore Riga e DDT.');
     }
     if (formReso.tipo_reso === 'DIFETTOSO') {
       const { targa, modello_veicolo, km_veicolo, data_montaggio, data_smontaggio, difetto_riscontrato, diagnosi } = formReso;
@@ -82,6 +78,7 @@ export default function VistaOfficina({ supabase, officina, setOfficina, resi, o
     const codiceRma = `RMA-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`;
     const payload = {
       ...formReso,
+      valore_riga: Number(formReso.valore_riga),
       codice_rma: codiceRma,
       officina_id: officina.id,
       km_veicolo: formReso.tipo_reso === 'DIFETTOSO' ? Number(formReso.km_veicolo) : null,
@@ -94,164 +91,178 @@ export default function VistaOfficina({ supabase, officina, setOfficina, resi, o
     if (error) return setErrore('Errore invio richiesta: ' + error.message);
     alert(`Richiesta ${codiceRma} inviata con successo!`);
     setFormReso({
-      codice_articolo: '', numero_ddt: '', data_ddt: '', tipo_reso: 'ERRORE_ORDINE',
+      codice_articolo: '', valore_riga: '', numero_ddt: '', data_ddt: '', tipo_reso: 'ERRORE_ORDINE',
       note_giustificativo: '', targa: '', modello_veicolo: '', km_veicolo: '',
       data_montaggio: '', data_smontaggio: '', difetto_riscontrato: '', diagnosi: ''
     });
     setFiles([]);
     onNuovoReso();
+    setTab('ELENCO');
   }
   if (!officina) {
     return (
-      <div className="max-w-xl mx-auto space-y-6">
-        {errore && <div className="p-3 bg-red-100 border border-red-300 text-red-700 rounded-lg text-sm font-medium">{errore}</div>}
-
-        <form onSubmit={accediConPiva} className="bg-white p-6 rounded-xl shadow-md border-t-4 border-red-600 space-y-3">
-          <h2 className="text-lg font-bold text-gray-900">Sei già registrato? Riapri le tue richieste</h2>
-          <p className="text-xs text-gray-500">Inserisci la Partita IVA della tua officina per visualizzare lo storico resi o inserirne di nuovi.</p>
-          <div className="flex gap-2">
-            <input required placeholder="Inserisci Partita IVA..." className="flex-1 border border-gray-300 p-2.5 rounded-lg"
-              value={pivaLogin} onChange={(e) => setPivaLogin(e.target.value)} />
-            <button type="submit" className="bg-red-600 hover:bg-red-700 text-white font-bold px-5 py-2.5 rounded-lg">
-              Entra
-            </button>
+      <div style={{ maxWidth: '580px', margin: '0 auto' }}>
+        {errore && <div className="err-box">{errore}</div>}
+        <form onSubmit={accediConPiva} className="card card-red">
+          <h2>Sei già registrato? Riapri le tue richieste</h2>
+          <p>Inserisci la Partita IVA della tua officina per vedere gli aggiornamenti RMA o inserire un nuovo reso.</p>
+          <div style={{ display: 'flex', gap: '8px' }}>
+            <input required placeholder="Inserisci Partita IVA..." value={pivaLogin} onChange={(e) => setPivaLogin(e.target.value)} />
+            <button type="submit" className="btn">Entra</button>
           </div>
         </form>
 
-        <form onSubmit={registraOfficina} className="bg-white p-6 rounded-xl shadow-md border-t-4 border-indigo-900 space-y-4">
-          <h2 className="text-lg font-bold text-indigo-900">Prima volta? Registra la tua Officina</h2>
-          <p className="text-xs text-gray-500">Compila l'anagrafica una sola volta per gestire i resi e il ritiro con corriere Autocar.</p>
-          <input required placeholder="Ragione Sociale Officina *" className="w-full border border-gray-300 p-2.5 rounded-lg"
-            value={formReg.ragione_sociale} onChange={(e) => setFormReg({ ...formReg, ragione_sociale: e.target.value })} />
-          <div className="grid grid-cols-2 gap-3">
-            <input required placeholder="Partita IVA *" className="border border-gray-300 p-2.5 rounded-lg"
-              value={formReg.partita_iva} onChange={(e) => setFormReg({ ...formReg, partita_iva: e.target.value })} />
-            <input required placeholder="Telefono *" className="border border-gray-300 p-2.5 rounded-lg"
-              value={formReg.telefono} onChange={(e) => setFormReg({ ...formReg, telefono: e.target.value })} />
+        <form onSubmit={registraOfficina} className="card">
+          <h2>Prima volta? Registra la tua Officina</h2>
+          <p>Compila l'anagrafica una sola volta per gestire i resi e il ritiro con corriere Autocar.</p>
+          <input required placeholder="Ragione Sociale Officina *" value={formReg.ragione_sociale} onChange={(e) => setFormReg({ ...formReg, ragione_sociale: e.target.value })} />
+          <div className="grid-2">
+            <input required placeholder="Partita IVA *" value={formReg.partita_iva} onChange={(e) => setFormReg({ ...formReg, partita_iva: e.target.value })} />
+            <input required placeholder="Telefono *" value={formReg.telefono} onChange={(e) => setFormReg({ ...formReg, telefono: e.target.value })} />
           </div>
-          <input required type="email" placeholder="Email per notifiche RMA *" className="w-full border border-gray-300 p-2.5 rounded-lg"
-            value={formReg.email} onChange={(e) => setFormReg({ ...formReg, email: e.target.value })} />
-          <input required placeholder="Indirizzo completo per ritiro corriere *" className="w-full border border-gray-300 p-2.5 rounded-lg"
-            value={formReg.indirizzo_ritiro} onChange={(e) => setFormReg({ ...formReg, indirizzo_ritiro: e.target.value })} />
-          <input required placeholder="Nome Referente *" className="w-full border border-gray-300 p-2.5 rounded-lg"
-            value={formReg.referente} onChange={(e) => setFormReg({ ...formReg, referente: e.target.value })} />
-          <button type="submit" className="w-full bg-indigo-900 hover:bg-indigo-800 text-white font-bold py-3 rounded-lg shadow">
-            Registra Officina e Accedi
-          </button>
+          <input required type="email" placeholder="Email per notifiche RMA *" value={formReg.email} onChange={(e) => setFormReg({ ...formReg, email: e.target.value })} />
+          <input required placeholder="Indirizzo completo per ritiro corriere *" value={formReg.indirizzo_ritiro} onChange={(e) => setFormReg({ ...formReg, indirizzo_ritiro: e.target.value })} />
+          <input required placeholder="Nome Referente *" value={formReg.referente} onChange={(e) => setFormReg({ ...formReg, referente: e.target.value })} />
+          <button type="submit" className="btn btn-navy" style={{ width: '100%', marginTop: '8px' }}>Registra Officina e Accedi</button>
         </form>
       </div>
     );
   }
 
   return (
-    <div className="grid lg:grid-cols-3 gap-6">
-      <form onSubmit={inviaReso} className="lg:col-span-2 bg-white p-6 rounded-xl shadow-md border-t-4 border-indigo-900 space-y-4">
-        <div className="flex justify-between items-center border-b pb-3">
+    <div>
+      {aggiornamentiNonLetti.length > 0 && (
+        <div className="notif-box" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px' }}>
           <div>
-            <h2 className="text-lg font-bold text-indigo-900">Nuova Richiesta di Reso</h2>
-            <p className="text-xs text-gray-500">Officina: <b>{officina.ragione_sociale}</b> (P.IVA {officina.partita_iva})</p>
+            <b>Aggiornamenti sulle tue richieste ({aggiornamentiNonLetti.length}):</b>{' '}
+            {aggiornamentiNonLetti.map((r) => `${r.codice_rma} (${r.stato})`).join(', ')}
           </div>
-          <button type="button" onClick={esciOfficina} className="text-xs bg-gray-100 hover:bg-gray-200 text-red-600 font-semibold px-3 py-1.5 rounded">
-            Esci / Cambia officina
+          <button type="button" onClick={() => { segnaLettiCliente(); setTab('ELENCO'); }} className="btn btn-navy btn-sm">
+            Vedi dettagli e segna come letto
           </button>
         </div>
+      )}
 
-        {errore && <div className="p-3 bg-red-100 text-red-700 rounded-lg text-sm font-medium">{errore}</div>}
-
-        <div className="grid sm:grid-cols-3 gap-3">
-          <div>
-            <label className="block text-xs font-bold text-gray-700 mb-1">Codice Articolo *</label>
-            <input required className="w-full border border-gray-300 p-2 rounded-lg" placeholder="Es. BOS-0986479"
-              value={formReso.codice_articolo} onChange={(e) => setFormReso({ ...formReso, codice_articolo: e.target.value })} />
-          </div>
-          <div>
-            <label className="block text-xs font-bold text-gray-700 mb-1">Numero DDT Acquisto *</label>
-            <input required className="w-full border border-gray-300 p-2 rounded-lg" placeholder="Es. DDT-4512"
-              value={formReso.numero_ddt} onChange={(e) => setFormReso({ ...formReso, numero_ddt: e.target.value })} />
-          </div>
-          <div>
-            <label className="block text-xs font-bold text-gray-700 mb-1">Data DDT Acquisto *</label>
-            <input required type="date" className="w-full border border-gray-300 p-2 rounded-lg"
-              value={formReso.data_ddt} onChange={(e) => setFormReso({ ...formReso, data_ddt: e.target.value })} />
-          </div>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px', marginBottom: '16px' }}>
+        <div className="tabs" style={{ marginBottom: 0 }}>
+          <button type="button" onClick={() => setTab('NUOVO')} className={`tab-btn ${tab === 'NUOVO' ? 'active' : ''}`}>
+            + Nuova Richiesta Reso
+          </button>
+          <button type="button" onClick={() => { setTab('ELENCO'); segnaLettiCliente(); }} className={`tab-btn ${tab === 'ELENCO' ? 'active' : ''}`}>
+            Le mie Richieste RMA ({resi.length})
+          </button>
         </div>
-
-        <div>
-          <label className="block text-xs font-bold text-gray-700 mb-1">Tipologia di Reso *</label>
-          <select className="w-full border border-gray-300 p-2.5 rounded-lg bg-gray-50 font-medium"
-            value={formReso.tipo_reso} onChange={(e) => setFormReso({ ...formReso, tipo_reso: e.target.value })}>
-            <option value="ERRORE_ORDINE">Errore Ordine / Ricambio non necessario</option>
-            <option value="DIFETTOSO">Prodotto Difettoso / Garanzia</option>
-          </select>
+        <div style={{ fontSize: '13px' }}>
+          Officina: <b>{officina.ragione_sociale}</b> ({officina.partita_iva}){' '}
+          <button type="button" onClick={esciOfficina} className="btn btn-gray btn-sm" style={{ marginLeft: '8px' }}>Esci</button>
         </div>
-
-        {formReso.tipo_reso === 'DIFETTOSO' && (
-          <div className="bg-yellow-50 border border-yellow-300 p-4 rounded-xl space-y-3">
-            <h3 className="text-sm font-bold text-yellow-900">Scheda Tecnica Obbligatoria (Prodotto Difettoso)</h3>
-            <div className="grid sm:grid-cols-3 gap-3">
-              <input required placeholder="Targa Veicolo *" className="border border-gray-300 p-2 rounded-lg bg-white uppercase"
-                value={formReso.targa} onChange={(e) => setFormReso({ ...formReso, targa: e.target.value })} />
-              <input required placeholder="Modello Auto *" className="border border-gray-300 p-2 rounded-lg bg-white"
-                value={formReso.modello_veicolo} onChange={(e) => setFormReso({ ...formReso, modello_veicolo: e.target.value })} />
-              <input required type="number" placeholder="Km Veicolo *" className="border border-gray-300 p-2 rounded-lg bg-white"
-                value={formReso.km_veicolo} onChange={(e) => setFormReso({ ...formReso, km_veicolo: e.target.value })} />
-            </div>
-            <div className="grid sm:grid-cols-2 gap-3">
-              <div>
-                <label className="block text-xs font-bold text-gray-700 mb-1">Data Montaggio *</label>
-                <input required type="date" className="w-full border border-gray-300 p-2 rounded-lg bg-white"
-                  value={formReso.data_montaggio} onChange={(e) => setFormReso({ ...formReso, data_montaggio: e.target.value })} />
-              </div>
-              <div>
-                <label className="block text-xs font-bold text-gray-700 mb-1">Data Smontaggio *</label>
-                <input required type="date" className="w-full border border-gray-300 p-2 rounded-lg bg-white"
-                  value={formReso.data_smontaggio} onChange={(e) => setFormReso({ ...formReso, data_smontaggio: e.target.value })} />
-              </div>
-            </div>
-            <input required placeholder="Difetto Riscontrato *" className="w-full border border-gray-300 p-2 rounded-lg bg-white"
-              value={formReso.difetto_riscontrato} onChange={(e) => setFormReso({ ...formReso, difetto_riscontrato: e.target.value })} />
-            <textarea required rows={2} placeholder="Diagnosi effettuata e codici errore rilevati *" className="w-full border border-gray-300 p-2 rounded-lg bg-white"
-              value={formReso.diagnosi} onChange={(e) => setFormReso({ ...formReso, diagnosi: e.target.value })} />
-          </div>
-        )}
-
-        <div>
-          <label className="block text-xs font-bold text-gray-700 mb-1">Note / Giustificativo *</label>
-          <textarea required rows={2} placeholder="Spiega dettagliatamente il motivo del reso..." className="w-full border border-gray-300 p-2 rounded-lg"
-            value={formReso.note_giustificativo} onChange={(e) => setFormReso({ ...formReso, note_giustificativo: e.target.value })} />
-        </div>
-
-        <div>
-          <label className="block text-xs font-bold text-gray-700 mb-1">Allega Foto (Facoltativo)</label>
-          <input type="file" multiple accept="image/*" onChange={(e) => setFiles(Array.from(e.target.files))} className="text-sm" />
-        </div>
-
-        <button disabled={invioInCorso} type="submit" className="w-full bg-red-600 hover:bg-red-700 text-white font-bold py-3 rounded-lg shadow">
-          {invioInCorso ? 'Invio in corso...' : 'Invia Richiesta di Reso'}
-        </button>
-      </form>
-
-            <div className="bg-white p-5 rounded-xl shadow-md border-t-4 border-red-600 space-y-3">
-        <h3 className="font-bold text-gray-900 border-b pb-2">Le tue richieste ({resi.length})</h3>
-        {resi.length === 0 && <p className="text-xs text-gray-400">Nessun reso inserito finora.</p>}
-        {resi.map((r) => (
-          <div key={r.id} className="border border-gray-200 rounded-lg p-3 space-y-2 bg-gray-50">
-            <div className="flex justify-between items-center">
-              <span className="font-bold text-sm text-indigo-900">{r.codice_rma}</span>
-              <span className={`text-xs font-bold px-2 py-0.5 rounded ${
-                r.stato === 'APPROVATO' ? 'bg-green-100 text-green-800' :
-                r.stato === 'RIFIUTATO' ? 'bg-red-100 text-red-800' : 'bg-yellow-100 text-yellow-800'
-              }`}>{r.stato}</span>
-            </div>
-            <p className="text-xs text-gray-600">Art: <b>{r.codice_articolo}</b> - DDT {r.numero_ddt} del {r.data_ddt}</p>
-            {r.stato === 'APPROVATO' && (
-              <button onClick={() => onApriRma(r)} className="w-full bg-indigo-900 hover:bg-indigo-800 text-white text-xs font-bold py-2 rounded-lg shadow">
-                Stampa Autorizzazione Corriere
-              </button>
-            )}
-          </div>
-        ))}
       </div>
-    </div>
-  );
-}
+
+      {tab === 'NUOVO' ? (
+        <form onSubmit={inviaReso} className="card">
+          <h2>Compila Modulo Richiesta di Reso</h2>
+          {errore && <div className="err-box">{errore}</div>}
+
+          <div className="grid-2">
+            <div>
+              <label>Codice Articolo *</label>
+              <input required placeholder="Es. BOS-0986479" value={formReso.codice_articolo} onChange={(e) => setFormReso({ ...formReso, codice_articolo: e.target.value })} />
+            </div>
+            <div>
+              <label>Valore Riga (€ imponibile) *</label>
+              <input required type="number" step="0.01" placeholder="Es. 85.50" value={formReso.valore_riga} onChange={(e) => setFormReso({ ...formReso, valore_riga: e.target.value })} />
+            </div>
+          </div>
+
+          <div className="grid-3">
+            <div>
+              <label>Numero DDT Acquisto *</label>
+              <input required placeholder="Es. DDT-4512" value={formReso.numero_ddt} onChange={(e) => setFormReso({ ...formReso, numero_ddt: e.target.value })} />
+            </div>
+            <div>
+              <label>Data DDT Acquisto *</label>
+              <input required type="date" value={formReso.data_ddt} onChange={(e) => setFormReso({ ...formReso, data_ddt: e.target.value })} />
+            </div>
+            <div>
+              <label>Tipologia di Reso *</label>
+              <select value={formReso.tipo_reso} onChange={(e) => setFormReso({ ...formReso, tipo_reso: e.target.value })}>
+                <option value="ERRORE_ORDINE">Errore Ordine / Non necessario</option>
+                <option value="DIFETTOSO">Prodotto Difettoso / Garanzia</option>
+              </select>
+            </div>
+          </div>
+
+          {formReso.tipo_reso === 'DIFETTOSO' && (
+            <div className="tech-box">
+              <h3 style={{ color: '#854d0e', fontSize: '14px' }}>Scheda Tecnica Obbligatoria (Prodotto Difettoso)</h3>
+              <div className="grid-3">
+                <input required placeholder="Targa Veicolo *" value={formReso.targa} onChange={(e) => setFormReso({ ...formReso, targa: e.target.value.toUpperCase() })} />
+                <input required placeholder="Modello Auto *" value={formReso.modello_veicolo} onChange={(e) => setFormReso({ ...formReso, modello_veicolo: e.target.value })} />
+                <input required type="number" placeholder="Km Veicolo *" value={formReso.km_veicolo} onChange={(e) => setFormReso({ ...formReso, km_veicolo: e.target.value })} />
+              </div>
+              <div className="grid-2">
+                <div>
+                  <label>Data Montaggio *</label>
+                  <input required type="date" value={formReso.data_montaggio} onChange={(e) => setFormReso({ ...formReso, data_montaggio: e.target.value })} />
+                </div>
+                <div>
+                  <label>Data Smontaggio *</label>
+                  <input required type="date" value={formReso.data_smontaggio} onChange={(e) => setFormReso({ ...formReso, data_smontaggio: e.target.value })} />
+                </div>
+              </div>
+              <input required placeholder="Difetto Riscontrato *" style={{ marginTop: '8px' }} value={formReso.difetto_riscontrato} onChange={(e) => setFormReso({ ...formReso, difetto_riscontrato: e.target.value })} />
+              <textarea required rows={2} placeholder="Diagnosi effettuata e codici errore rilevati *" style={{ marginTop: '8px' }} value={formReso.diagnosi} onChange={(e) => setFormReso({ ...formReso, diagnosi: e.target.value })} />
+            </div>
+          )}
+
+          <div>
+            <label>Note / Giustificativo *</label>
+            <textarea required rows={2} placeholder="Spiega dettagliatamente il motivo del reso..." value={formReso.note_giustificativo} onChange={(e) => setFormReso({ ...formReso, note_giustificativo: e.target.value })} />
+          </div>
+
+          <div style={{ margin: '10px 0 16px 0' }}>
+            <label>Allega Foto (Facoltativo)</label>
+            <input type="file" multiple accept="image/*" onChange={(e) => setFiles(Array.from(e.target.files))} />
+          </div>
+
+          <button disabled={invioInCorso} type="submit" className="btn" style={{ width: '100%' }}>
+            {invioInCorso ? 'Invio in corso...' : 'Invia Richiesta di Reso'}
+          </button>
+        </form>
+      ) : (
+        <div className="card card-red">
+          <h2>Storico Richieste RMA e Aggiornamenti</h2>
+          {resi.length === 0 ? <p>Nessuna richiesta inserita.</p> : (
+            <div style={{ overflowX: 'auto' }}>
+              <table>
+                <thead>
+                  <tr>
+                    <th>Codice RMA</th>
+                    <th>Articolo / Valore</th>
+                    <th>DDT</th>
+                    <th>Stato</th>
+                    <th>Risposta Autocar / Penale</th>
+                    <th>Documento</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {resi.map((r) => (
+                    <tr key={r.id}>
+                      <td><b>{r.codice_rma}</b><br /><small>{new Date(r.created_at).toLocaleDateString('it-IT')}</small></td>
+                      <td><b>{r.codice_articolo}</b><br />€ {Number(r.valore_riga || 0).toFixed(2)}</td>
+                      <td>{r.numero_ddt}<br /><small>{r.data_ddt}</small></td>
+                      <td>
+                        <span className={`badge ${r.stato === 'APPROVATO' ? 'badge-ok' : r.stato === 'RIFIUTATO' ? 'badge-no' : 'badge-wait'}`}>
+                          {r.stato}
+                        </span>
+                      </td>
+                      <td>
+                        {r.risposta_operatore ? <span>{r.risposta_operatore}</span> : <small style={{ color: '#94a3b8' }}>In valutazione</small>}
+                        {Number(r.penale_importo) > 0 && <div style={{ color: '#dc2626', fontWeight: 700 }}>Penale: € {Number(r.penale_importo).toFixed(2)}</div>}
+                      </td>
+                      <td>
+                        {r.stato === 'APPROVATO' && (
+                          <button type="button" onClick={() => onApriRma(r)} className="btn btn-navy btn-sm">Stampa RMA</button>
+                        )}
+                      </td>
+                    </tr>
