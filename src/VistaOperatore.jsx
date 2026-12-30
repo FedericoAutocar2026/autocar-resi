@@ -30,19 +30,6 @@ export default function VistaOperatore({ supabase, resi, officine, onAggiorna, o
       letto_da_cliente: false
     }).eq('id', r.id);
 
-    if (r.officine?.email) {
-      const oggetto = encodeURIComponent(`Aggiornamento Pratica Reso ${r.codice_rma} - ${nuovoStato}`);
-      const corpo = encodeURIComponent(
-        `Gentile ${r.officine.ragione_sociale},\n\n` +
-        `La vostra richiesta di reso ${r.codice_rma} (Art. ${r.codice_articolo}) e stata aggiornata.\n` +
-        `Esito: ${nuovoStato}\n` +
-        `Note Autocar: ${notaRisposta}\n` +
-        (importo > 0 ? `Penale applicata: Euro ${importo.toFixed(2)}\n` : '') +
-        `\nAccedete al portale resi per scaricare e stampare il documento di autorizzazione per il corriere.\n\nCordiali saluti,\nAutocar Quattro Erre Group`
-      );
-      window.open(`mailto:${r.officine.email}?subject=${oggetto}&body=${corpo}`, '_blank');
-    }
-
     onAggiorna();
   }
 
@@ -166,8 +153,8 @@ export default function VistaOperatore({ supabase, resi, officine, onAggiorna, o
                   </td>
                   <td>
                     <div style={{ display: 'flex', flexDirection: 'column', gap: '5px' }}>
-                      <button type="button" onClick={() => gestisciReso(r, 'APPROVATO')} className="btn btn-green btn-sm">Approva & Mail</button>
-                      <button type="button" onClick={() => gestisciReso(r, 'RIFIUTATO')} className="btn btn-sm">Rifiuta & Mail</button>
+                      <button type="button" onClick={() => gestisciReso(r, 'APPROVATO')} className="btn btn-green btn-sm">Approva</button>
+                      <button type="button" onClick={() => gestisciReso(r, 'RIFIUTATO')} className="btn btn-sm">Rifiuta</button>
                       <button type="button" onClick={() => onApriRma(r)} className="btn btn-navy btn-sm">Foglio RMA</button>
                     </div>
                   </td>
