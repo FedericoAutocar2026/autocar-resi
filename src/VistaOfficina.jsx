@@ -266,3 +266,13 @@ export default function VistaOfficina({ supabase, officina, setOfficina, resi, o
                         )}
                       </td>
                     </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
