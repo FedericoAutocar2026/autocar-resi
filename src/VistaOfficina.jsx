@@ -231,7 +231,7 @@ export default function VistaOfficina({ supabase, officina, setOfficina, resi, o
         </button>
       </form>
 
-      <div className="bg-white p-5 rounded-xl shadow-md border-t-4 border-red-600 space-y-3">
+            <div className="bg-white p-5 rounded-xl shadow-md border-t-4 border-red-600 space-y-3">
         <h3 className="font-bold text-gray-900 border-b pb-2">Le tue richieste ({resi.length})</h3>
         {resi.length === 0 && <p className="text-xs text-gray-400">Nessun reso inserito finora.</p>}
         {resi.map((r) => (
@@ -241,3 +241,17 @@ export default function VistaOfficina({ supabase, officina, setOfficina, resi, o
               <span className={`text-xs font-bold px-2 py-0.5 rounded ${
                 r.stato === 'APPROVATO' ? 'bg-green-100 text-green-800' :
                 r.stato === 'RIFIUTATO' ? 'bg-red-100 text-red-800' : 'bg-yellow-100 text-yellow-800'
+              }`}>{r.stato}</span>
+            </div>
+            <p className="text-xs text-gray-600">Art: <b>{r.codice_articolo}</b> - DDT {r.numero_ddt} del {r.data_ddt}</p>
+            {r.stato === 'APPROVATO' && (
+              <button onClick={() => onApriRma(r)} className="w-full bg-indigo-900 hover:bg-indigo-800 text-white text-xs font-bold py-2 rounded-lg shadow">
+                Stampa Autorizzazione Corriere
+              </button>
+            )}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
