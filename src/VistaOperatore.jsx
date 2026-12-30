@@ -3,18 +3,57 @@ import React, { useState } from 'react';
 export default function VistaOperatore({ supabase, resi, officine, onAggiorna, onApriRma }) {
   const [tab, setTab] = useState('RESI');
   const [ricerca, setRicerca] = useState('');
+  const [selezionati, setSelezionati] = useState([]);
   const [penali, setPenali] = useState({});
+  const [risposte, setRisposte] = useState({});
 
-  async function gestisciReso(id, nuovoStato) {
-    const importo = Number(penali[id] || 0);
-    await supabase.from('resi').update({
-      stato: nuovoStato,
-      penale_importo: importo,
-      letto_da_operatore: true
-    }).eq('id', id);
+  const nonLetti = resi.filter((r) => !r.letto_da_operatore);
+
+  function toggleSelezione(id) {
+    setSelezionati((prev) => prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]);
+  }
+
+  async function segnaLetto(id) {
+    await supabase.from('resi').update({ letto_da_operatore: true }).eq('id', id);
     onAggiorna();
   }
 
+  async function gestisciReso(r, nuovoStato) {
+    const importo = Number(penali[r.id] ?? r.penale_importo ?? 0);
+    const notaRisposta = risposte[r.id] ?? r.risposta_operatore ?? (nuovoStato === 'APPROVATO' ? 'Reso autorizzato al rientro' : 'Reso non accettato');
+
+    await supabase.from('resi').update({
+      stato: nuovoStato,
+      penale_importo: importo,
+      risposta_operatore: notaRisposta,
+      letto_da_operatore: true,
+      letto_da_cliente: false
+    }).eq('id', r.id);
+
+    if (r.officine?.email) {
+      const oggetto = encodeURIComponent(`Aggiornamento Pratica Reso ${r.codice_rma} - ${nuovoStato}`);
+      const corpo = encodeURIComponent(
+        `Gentile ${r.officine.ragione_sociale},\n\n` +
+        `La vostra richiesta di reso ${r.codice_rma} (Art. ${r.codice_articolo}) e stata aggiornata.\n` +
+        `Esito: ${nuovoStato}\n` +
+        `Note Autocar: ${notaRisposta}\n` +
+        (importo > 0 ? `Penale applicata: Euro ${importo.toFixed(2)}\n` : '') +
+        `\nAccedete al portale resi per scaricare e stampare il documento di autorizzazione per il corriere.\n\nCordiali saluti,\nAutocar Quattro Erre Group`
+      );
+      window.open(`mailto:${r.officine.email}?subject=${oggetto}&body=${corpo}`, '_blank');
+    }
+
+    onAggiorna();
+  }
+
+  async function azioneMultipla(nuovoStato) {
+    if (selezionati.length === 0) return alert('Seleziona almeno una riga con la spunta.');
+    for (const id of selezionati) {
+      const r = resi.find((item) => item.id === id);
+      if (r) await gestisciReso(r, nuovoStato);
+    }
+    setSelezionati([]);
+  }
   const resiFiltrati = resi.filter((r) =>
     r.codice_rma.toLowerCase().includes(ricerca.toLowerCase()) ||
     r.codice_articolo.toLowerCase().includes(ricerca.toLowerCase()) ||
@@ -22,83 +61,142 @@ export default function VistaOperatore({ supabase, resi, officine, onAggiorna, o
   );
 
   return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap justify-between items-center gap-3 bg-white p-4 rounded-xl shadow">
-        <div className="flex gap-2">
-          <button onClick={() => setTab('RESI')} className={`px-4 py-2 rounded-lg text-sm font-bold ${tab === 'RESI' ? 'bg-indigo-900 text-white' : 'bg-slate-100'}`}>
-            Gestione Resi ({resi.length})
+    <div>
+      {nonLetti.length > 0 && (
+        <div className="notif-box">
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
+            <b style={{ color: '#92400e' }}>Nuove richieste da verificare ({nonLetti.length})</b>
+          </div>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
+            {nonLetti.map((n) => (
+              <span key={n.id} style={{ background: '#fff', border: '1px solid #fcd34d', padding: '4px 10px', borderRadius: '6px', fontSize: '12px' }}>
+                <b>{n.codice_rma}</b> - {n.officine?.ragione_sociale} (€ {Number(n.valore_riga || 0).toFixed(2)}){' '}
+                <button type="button" onClick={() => segnaLetto(n.id)} style={{ marginLeft: '6px', background: 'none', border: 'none', color: '#1e1b4b', fontWeight: 700, cursor: 'pointer', textDecoration: 'underline' }}>
+                  Segna letto
+                </button>
+              </span>
+            ))}
+          </div>
+        </div>
+      )}
+
+      <div className="card" style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: '12px' }}>
+        <div className="tabs" style={{ marginBottom: 0 }}>
+          <button type="button" onClick={() => setTab('RESI')} className={`tab-btn ${tab === 'RESI' ? 'active' : ''}`}>
+            Elenco Resi ({resi.length})
           </button>
-          <button onClick={() => setTab('OFFICINE')} className={`px-4 py-2 rounded-lg text-sm font-bold ${tab === 'OFFICINE' ? 'bg-indigo-900 text-white' : 'bg-slate-100'}`}>
-            Anagrafica Officine ({officine.length})
+          <button type="button" onClick={() => setTab('OFFICINE')} className={`tab-btn ${tab === 'OFFICINE' ? 'active' : ''}`}>
+            Officine Iscritte ({officine.length})
           </button>
         </div>
-        <input placeholder="Cerca RMA, articolo o officina..." className="border p-2 rounded-lg text-sm w-64"
-          value={ricerca} onChange={(e) => setRicerca(e.target.value)} />
+
+        <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
+          {selezionati.length > 0 && (
+            <>
+              <button type="button" onClick={() => azioneMultipla('APPROVATO')} className="btn btn-green btn-sm">Approva selezionati ({selezionati.length})</button>
+              <button type="button" onClick={() => azioneMultipla('RIFIUTATO')} className="btn btn-sm">Rifiuta selezionati ({selezionati.length})</button>
+            </>
+          )}
+          <input placeholder="Cerca RMA, articolo, officina..." style={{ width: '240px', marginBottom: 0 }} value={ricerca} onChange={(e) => setRicerca(e.target.value)} />
+        </div>
       </div>
 
       {tab === 'RESI' ? (
-        <div className="space-y-3">
-          {resiFiltrati.map((r) => (
-            <div key={r.id} className="bg-white p-5 rounded-xl shadow border-l-4 border-indigo-900 flex flex-wrap justify-between gap-4">
-              <div className="space-y-1 max-w-2xl">
-                <div className="flex items-center gap-2">
-                  <span className="font-extrabold text-indigo-950">{r.codice_rma}</span>
-                  <span className="text-xs bg-slate-200 px-2 py-0.5 rounded font-semibold">{r.tipo_reso}</span>
-                  <span className="text-xs font-bold text-red-600">{r.stato}</span>
-                </div>
-                <p className="text-sm font-bold">{r.officine?.ragione_sociale} - Ritiro: {r.officine?.indirizzo_ritiro}</p>
-                <p className="text-xs text-slate-600">Articolo: <b>{r.codice_articolo}</b> | DDT: <b>{r.numero_ddt}</b> del <b>{r.data_ddt}</b></p>
-                <p className="text-xs text-slate-700 bg-slate-50 p-2 rounded"><b>Note:</b> {r.note_giustificativo}</p>
-                {r.tipo_reso === 'DIFETTOSO' && (
-                  <p className="text-xs text-amber-900 bg-amber-50 p-2 rounded">
-                    <b>Veicolo:</b> {r.modello_veicolo} ({r.targa}) - {r.km_veicolo} km | Mont: {r.data_montaggio} / Smont: {r.data_smontaggio} | <b>Diagnosi:</b> {r.diagnosi}
-                  </p>
-                )}
-                {r.foto_urls?.length > 0 && (
-                  <div className="flex gap-2 pt-1">
-                    {r.foto_urls.map((url, idx) => (
-                      <a key={idx} href={url} target="_blank" rel="noreferrer" className="text-xs text-blue-600 underline">Foto {idx + 1}</a>
-                    ))}
-                  </div>
-                )}
-              </div>
-
-              <div className="flex flex-col justify-between items-end gap-2">
-                <div className="flex items-center gap-2">
-                  <label className="text-xs font-bold">Penale (Euro):</label>
-                  <input type="number" step="0.01" placeholder="0.00" className="border p-1.5 rounded w-24 text-sm"
-                    value={penali[r.id] ?? r.penale_importo}
-                    onChange={(e) => setPenali({ ...penali, [r.id]: e.target.value })} />
-                </div>
-                <div className="flex gap-2">
-                  <button onClick={() => gestisciReso(r.id, 'APPROVATO')} className="bg-green-600 text-white text-xs font-bold px-3 py-2 rounded">Approva</button>
-                  <button onClick={() => gestisciReso(r.id, 'RIFIUTATO')} className="bg-red-600 text-white text-xs font-bold px-3 py-2 rounded">Rifiuta</button>
-                  <button onClick={() => onApriRma(r)} className="bg-slate-800 text-white text-xs font-bold px-3 py-2 rounded">Vedi Foglio RMA</button>
-                </div>
-              </div>
-            </div>
-          ))}
+        <div className="card card-red" style={{ overflowX: 'auto' }}>
+          <table>
+            <thead>
+              <tr>
+                <th style={{ width: '36px' }}></th>
+                <th>RMA / Data</th>
+                <th>Officina</th>
+                <th>Articolo / Valore</th>
+                <th>Dettagli & Note</th>
+                <th>Giustificazione Risposta & Penale (€)</th>
+                <th>Azioni</th>
+              </tr>
+            </thead>
+            <tbody>
+              {resiFiltrati.map((r) => (
+                <tr key={r.id} style={{ background: !r.letto_da_operatore ? '#fffbeb' : undefined }}>
+                  <td>
+                    <input type="checkbox" checked={selezionati.includes(r.id)} onChange={() => toggleSelezione(r.id)} />
+                  </td>
+                  <td>
+                    <b>{r.codice_rma}</b><br />
+                    <small>{new Date(r.created_at).toLocaleDateString('it-IT')}</small><br />
+                    <span className={`badge ${r.stato === 'APPROVATO' ? 'badge-ok' : r.stato === 'RIFIUTATO' ? 'badge-no' : 'badge-wait'}`}>{r.stato}</span>
+                  </td>
+                  <td>
+                    <b>{r.officine?.ragione_sociale}</b><br />
+                    <small>{r.officine?.indirizzo_ritiro}</small><br />
+                    <small>{r.officine?.email}</small>
+                  </td>
+                  <td>
+                    <b>{r.codice_articolo}</b><br />
+                    <span style={{ color: '#1e1b4b', fontWeight: 700 }}>Valore: € {Number(r.valore_riga || 0).toFixed(2)}</span><br />
+                    <small>DDT {r.numero_ddt} del {r.data_ddt}</small>
+                  </td>
+                  <td style={{ maxWidth: '240px' }}>
+                    <b>{r.tipo_reso}</b>: {r.note_giustificativo}
+                    {r.tipo_reso === 'DIFETTOSO' && (
+                      <div style={{ fontSize: '11px', background: '#fefce8', padding: '4px', marginTop: '4px', borderRadius: '4px' }}>
+                        {r.modello_veicolo} ({r.targa}) - {r.km_veicolo}km | Diagnosi: {r.diagnosi}
+                      </div>
+                    )}
+                    {r.foto_urls?.length > 0 && (
+                      <div>{r.foto_urls.map((u, i) => <a key={i} href={u} target="_blank" rel="noreferrer" style={{ fontSize: '11px', marginRight: '6px' }}>Foto {i + 1}</a>)}</div>
+                    )}
+                  </td>
+                  <td style={{ minWidth: '210px' }}>
+                    <input
+                      placeholder="Giustificazione / risposta..."
+                      style={{ marginBottom: '6px', fontSize: '12px', padding: '6px 8px' }}
+                      value={risposte[r.id] ?? r.risposta_operatore ?? ''}
+                      onChange={(e) => setRisposte({ ...risposte, [r.id]: e.target.value })}
+                    />
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                      <small><b>Penale €:</b></small>
+                      <input
+                        type="number" step="0.01" placeholder="0.00"
+                        style={{ width: '90px', marginBottom: 0, fontSize: '12px', padding: '5px 8px' }}
+                        value={penali[r.id] ?? r.penale_importo ?? ''}
+                        onChange={(e) => setPenali({ ...penali, [r.id]: e.target.value })}
+                      />
+                    </div>
+                  </td>
+                  <td>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '5px' }}>
+                      <button type="button" onClick={() => gestisciReso(r, 'APPROVATO')} className="btn btn-green btn-sm">Approva & Mail</button>
+                      <button type="button" onClick={() => gestisciReso(r, 'RIFIUTATO')} className="btn btn-sm">Rifiuta & Mail</button>
+                      <button type="button" onClick={() => onApriRma(r)} className="btn btn-navy btn-sm">Foglio RMA</button>
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
         </div>
       ) : (
-        <div className="bg-white rounded-xl shadow overflow-hidden">
-          <table className="w-full text-sm text-left">
-            <thead className="bg-indigo-950 text-white">
+        <div className="card">
+          <h2>Anagrafica Officine Registrate</h2>
+          <table>
+            <thead>
               <tr>
-                <th className="p-3">Ragione Sociale</th>
-                <th className="p-3">Partita IVA</th>
-                <th className="p-3">Indirizzo Ritiro</th>
-                <th className="p-3">Contatti</th>
-                <th className="p-3">Totale Resi</th>
+                <th>Ragione Sociale</th>
+                <th>Partita IVA</th>
+                <th>Indirizzo Ritiro</th>
+                <th>Contatti</th>
+                <th>Resi Totali</th>
               </tr>
             </thead>
             <tbody>
               {officine.map((o) => (
-                <tr key={o.id} className="border-b">
-                  <td className="p-3 font-bold">{o.ragione_sociale}</td>
-                  <td className="p-3">{o.partita_iva}</td>
-                  <td className="p-3">{o.indirizzo_ritiro}</td>
-                  <td className="p-3">{o.email} - {o.telefono}</td>
-                  <td className="p-3 font-bold">{resi.filter((r) => r.officina_id === o.id).length}</td>
+                <tr key={o.id}>
+                  <td><b>{o.ragione_sociale}</b></td>
+                  <td>{o.partita_iva}</td>
+                  <td>{o.indirizzo_ritiro}</td>
+                  <td>{o.email} • {o.telefono}</td>
+                  <td><b>{resi.filter((r) => r.officina_id === o.id).length}</b></td>
                 </tr>
               ))}
             </tbody>
